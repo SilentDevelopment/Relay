@@ -107,4 +107,12 @@ public final class CommandMatch {
         return this.values;
     }
 
+    public Set<CommandOption> getOptions() {
+        return this.options;
+    }
+
+    public Map<ValueCommandOption<?>, Object> getOptionValues() {
+        return this.optionValues;
+    }
+
 }

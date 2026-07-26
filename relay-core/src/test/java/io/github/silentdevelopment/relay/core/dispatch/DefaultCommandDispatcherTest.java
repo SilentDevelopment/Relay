@@ -1,15 +1,30 @@
 package io.github.silentdevelopment.relay.core.dispatch;
 
+import io.github.silentdevelopment.relay.argument.Argument;
 import io.github.silentdevelopment.relay.command.Command;
+import io.github.silentdevelopment.relay.command.option.CommandFlag;
+import io.github.silentdevelopment.relay.command.option.ValueCommandOption;
 import io.github.silentdevelopment.relay.core.CommandFixtures;
+import io.github.silentdevelopment.relay.core.argument.ArgumentTypes;
+import io.github.silentdevelopment.relay.core.argument.reader.DefaultArgumentReaderFactory;
 import io.github.silentdevelopment.relay.core.command.builder.CommandBuilder;
+import io.github.silentdevelopment.relay.core.command.option.DefaultCommandFlag;
+import io.github.silentdevelopment.relay.core.command.option.DefaultCommandOption;
+import io.github.silentdevelopment.relay.core.registry.DefaultCommandRegistry;
 import io.github.silentdevelopment.relay.core.requirement.PredicateCommandRequirement;
 import io.github.silentdevelopment.relay.dispatch.CommandDispatchResult;
+import io.github.silentdevelopment.relay.invocation.CommandInvocation;
+import io.github.silentdevelopment.relay.match.CommandMatch;
+import io.github.silentdevelopment.relay.match.CommandMatchResult;
 import io.github.silentdevelopment.relay.dispatch.CommandDispatchStatus;
 import io.github.silentdevelopment.relay.text.CommandText;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -207,5 +222,63 @@ class DefaultCommandDispatcherTest {
         assertSame(child, result.getCommand().orElseThrow());
         assertEquals(1, handler.executions());
     }
+
+    @Test
+    void preservesOptionsAnywhereGrammarForRawDispatch() {
+        Argument<String> first = Argument.required("first", ArgumentTypes.STRING);
+        Argument<String> second = Argument.required("second", ArgumentTypes.STRING);
+        Argument<Integer> amountValue = Argument.required("amount", ArgumentTypes.INTEGER);
+        CommandFlag silent = new DefaultCommandFlag("silent", "", List.of("s"));
+        ValueCommandOption<Integer> amount = new DefaultCommandOption<>("amount", "", List.of("a"), amountValue);
+        Command command = CommandBuilder.<String>literal("run").signature(first, second).flag(silent).option(amount).build();
+        AtomicReference<io.github.silentdevelopment.relay.command.context.CommandContext<String>> captured = new AtomicReference<>();
+        DefaultCommandDispatcher<String> dispatcher = new DefaultCommandDispatcher<>();
+        dispatcher.registerRoot(command);
+        dispatcher.bind(command, captured::set);
+
+        CommandDispatchResult result = dispatcher.dispatch("source", "run", "alpha --silent beta --amount 7");
+
+        assertEquals(CommandDispatchStatus.SUCCESS, result.getStatus());
+        assertEquals("alpha", captured.get().get(first));
+        assertEquals("beta", captured.get().get(second));
+        assertTrue(captured.get().hasFlag(silent));
+        assertEquals(7, captured.get().getOptionValue(amount));
+    }
+
+    @Test
+    void delegatesOneResolvedMatchDirectlyToInvoker() {
+        Command command = CommandBuilder.<String>literal("ping").noArgs().build();
+        var signature = command.signatures().getFirst();
+        AtomicInteger matches = new AtomicInteger();
+        AtomicInteger invocations = new AtomicInteger();
+        AtomicReference<CommandInvocation<String>> captured = new AtomicReference<>();
+        DefaultCommandRegistry<String> registry = new DefaultCommandRegistry<>();
+        registry.registerRoot(command);
+        var matcher = new io.github.silentdevelopment.relay.match.CommandMatcher() {
+            @Override
+            public CommandMatchResult match(Command root, io.github.silentdevelopment.relay.argument.reader.ArgumentReader reader) {
+                matches.incrementAndGet();
+                return CommandMatchResult.success(new CommandMatch(root, List.of(root), signature, Map.of(), Set.of(), Map.of()));
+            }
+        };
+        var invoker = new io.github.silentdevelopment.relay.invocation.CommandInvoker<String>() {
+            @Override
+            public CommandDispatchResult invoke(CommandInvocation<String> invocation) {
+                invocations.incrementAndGet();
+                captured.set(invocation);
+                return CommandDispatchResult.success(invocation.command(), invocation.signature());
+            }
+        };
+        DefaultCommandDispatcher<String> dispatcher = new DefaultCommandDispatcher<>(matcher, new DefaultArgumentReaderFactory(), registry, invoker);
+
+        CommandDispatchResult result = dispatcher.dispatch("source", "ping", "");
+
+        assertEquals(CommandDispatchStatus.SUCCESS, result.getStatus());
+        assertEquals(1, matches.get());
+        assertEquals(1, invocations.get());
+        assertSame(command, captured.get().command());
+        assertSame(signature, captured.get().signature());
+    }
+
 
 }

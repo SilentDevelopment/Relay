@@ -2,11 +2,12 @@ package io.github.silentdevelopment.relay.core.command.context;
 
 import io.github.silentdevelopment.relay.argument.Argument;
 import io.github.silentdevelopment.relay.command.Command;
-import io.github.silentdevelopment.relay.command.context.CommandContext;
 import io.github.silentdevelopment.relay.command.Signature;
+import io.github.silentdevelopment.relay.command.context.CommandContext;
 import io.github.silentdevelopment.relay.command.option.CommandFlag;
 import io.github.silentdevelopment.relay.command.option.CommandOption;
 import io.github.silentdevelopment.relay.command.option.ValueCommandOption;
+import io.github.silentdevelopment.relay.invocation.CommandInvocation;
 import io.github.silentdevelopment.relay.match.CommandMatch;
 import io.github.silentdevelopment.relay.text.CommandText;
 
@@ -15,72 +16,66 @@ import java.util.Optional;
 
 public final class DefaultCommandContext<S> implements CommandContext<S> {
 
-    private final S source;
-    private final String label;
-    private final String rawInput;
-    private final CommandMatch match;
+    private final CommandInvocation<S> invocation;
     private final ExecutionState executionState;
 
-    public DefaultCommandContext(S source, String label, String rawInput, CommandMatch match) {
-        if (label == null || label.isBlank()) {
-            throw new IllegalArgumentException("label cannot be null or blank.");
-        }
-
-        this.source = Objects.requireNonNull(source, "source");
-        this.rawInput = rawInput == null ? "" : rawInput;
-        this.match = Objects.requireNonNull(match, "match");
-        this.label = label;
+    public DefaultCommandContext(CommandInvocation<S> invocation) {
+        this.invocation = Objects.requireNonNull(invocation, "invocation");
         this.executionState = new ExecutionState();
+    }
+
+    public DefaultCommandContext(S source, String label, String rawInput, CommandMatch match) {
+        this(new CommandInvocation<>(source, label, rawInput, match.getPath(), match.getCommand(), match.getSignature(), match.getValues(), match.getOptions(), match.getOptionValues()));
     }
 
     @Override
     public S source() {
-        return this.source;
+        return this.invocation.source();
     }
 
     @Override
     public String label() {
-        return this.label;
+        return this.invocation.label();
     }
 
     @Override
     public String rawInput() {
-        return this.rawInput;
+        return this.invocation.rawInput();
     }
 
     @Override
     public Command command() {
-        return this.match.getCommand();
+        return this.invocation.command();
     }
 
     @Override
     public Signature signature() {
-        return this.match.getSignature();
+        return this.invocation.signature();
     }
 
     @Override
     public boolean has(Argument<?> argument) {
-        return this.match.has(argument);
+        return this.invocation.has(argument);
     }
 
     @Override
     public <T> T get(Argument<T> argument) {
-        return this.match.get(argument);
+        return this.invocation.get(argument);
     }
 
     @Override
     public boolean hasFlag(CommandFlag flag) {
-        return this.match.hasFlag(flag);
+        return this.invocation.hasOption(flag);
     }
 
     @Override
     public boolean hasOption(CommandOption option) {
-        return this.match.hasOption(option);
+        return this.invocation.hasOption(option);
     }
 
     @Override
     public <T> T getOptionValue(ValueCommandOption<T> option) {
-        return this.match.getOptionValue(option);
+        return this.invocation.getOptionValue(option);
     }
 
     @Override
